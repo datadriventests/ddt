@@ -337,6 +337,31 @@ def test_file_data_test_names_dict():
     assert tests == created_tests
 
 
+@pytest.mark.parametrize('extension', ['json', 'yaml'])
+@pytest.mark.parametrize('source', ['list', 'dict'])
+def test_file_data_index_only(extension, source):
+    @ddt(testNameFormat=TestNameFormat.INDEX_ONLY)
+    class FileData:
+        @file_data('data/test_data_{}.{}'.format(source, extension))
+        def test_value(self, value):
+            return value
+
+    assert set(filter(_is_test, FileData.__dict__)) == {'test_value_1', 'test_value_2'}
+
+
+@pytest.mark.parametrize('path', ['data/missing.json', 'data/test_data_list.yaml'])
+def test_file_data_index_only_errors(path):
+    with mock.patch('ddt._have_yaml', False):
+        @ddt(testNameFormat=TestNameFormat.INDEX_ONLY)
+        class FileData:
+            @file_data(path)
+            def test_value(self, value):
+                pass
+
+    with pytest.raises(ValueError):
+        FileData().test_value_00001()
+
+
 def test_feed_data_data():
     """
     Test that data is fed to the decorated tests
@@ -488,6 +513,7 @@ def test_ddt_data_unicode_py2():
     assert getattr(Mytest, 'test_hello_1_ascii') is not None
     assert getattr(Mytest, 'test_hello_2_non_ascii__u2603') is not None
     assert getattr(Mytest, 'test_hello_3') is not None
+
 
 @pytest.mark.skipif(sys.version_info.major < 3, reason='Python3 only test')
 def test_ddt_data_unicode_py3():
