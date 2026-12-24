@@ -250,7 +250,7 @@ def add_test(cls, test_name, test_docstring, func, *args, **kwargs):
             *args, **kwargs))
 
 
-def process_file_data(cls, name, func, file_attr):
+def process_file_data(cls, name, func, file_attr, name_fmt=TestNameFormat.DEFAULT):
     """
     Process the parameter in the `file_data` decorator.
     """
@@ -264,7 +264,7 @@ def process_file_data(cls, name, func, file_attr):
 
     # If file does not exist, provide an error function instead
     if not os.path.exists(data_file_path):
-        test_name = mk_test_name(name, "error")
+        test_name = mk_test_name(name, "error", name_fmt=name_fmt)
         test_docstring = """Error!"""
         add_test(cls, test_name, test_docstring,
                  create_error_func("%s does not exist"), None)
@@ -274,7 +274,7 @@ def process_file_data(cls, name, func, file_attr):
 
     # Don't have YAML but want to use YAML file.
     if _is_yaml_file and not _have_yaml:
-        test_name = mk_test_name(name, "error")
+        test_name = mk_test_name(name, "error", name_fmt=name_fmt)
         test_docstring = """Error!"""
         add_test(
             cls,
@@ -296,10 +296,10 @@ def process_file_data(cls, name, func, file_attr):
         else:
             data = json.load(f)
 
-    _add_tests_from_data(cls, name, func, data)
+    _add_tests_from_data(cls, name, func, data, name_fmt)
 
 
-def _add_tests_from_data(cls, name, func, data):
+def _add_tests_from_data(cls, name, func, data, name_fmt=TestNameFormat.DEFAULT):
     """
     Add tests from data loaded from the data file into the class
     """
@@ -307,10 +307,10 @@ def _add_tests_from_data(cls, name, func, data):
     for i, elem in enumerate(data):
         if isinstance(data, dict):
             key, value = elem, data[elem]
-            test_name = mk_test_name(name, key, i, index_len)
+            test_name = mk_test_name(name, key, i, index_len, name_fmt)
         elif isinstance(data, list):
             value = elem
-            test_name = mk_test_name(name, value, i, index_len)
+            test_name = mk_test_name(name, value, i, index_len, name_fmt)
         if isinstance(value, dict):
             add_test(cls, test_name, test_name, func, **value)
         elif isinstance(value, (list, tuple)) and hasattr(func, UNPACK_ATTR):
@@ -407,7 +407,7 @@ def ddt(arg=None, **kwargs):
                 delattr(cls, name)
             elif hasattr(func, FILE_ATTR):
                 file_attr = getattr(func, FILE_ATTR)
-                process_file_data(cls, name, func, file_attr)
+                process_file_data(cls, name, func, file_attr, fmt_test_name)
                 delattr(cls, name)
         return cls
 
