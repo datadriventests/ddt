@@ -35,6 +35,13 @@ UNPACK_ATTR = '%unpack'            # remember that we have to unpack values
 INDEX_LEN = '%index_len'           # store the index length of the data
 
 
+def _named_data_name(name):
+    dunder_name = getattr(name, '__name__', None)
+    if isinstance(dunder_name, str) and dunder_name:
+        return dunder_name
+    return str(name)
+
+
 # These are helper classes for @named_data that allow ddt tests to have meaningful names.
 class _NamedDataList(list):
     def __init__(self, name, *args):
@@ -42,7 +49,7 @@ class _NamedDataList(list):
         self.name = name
 
     def __str__(self):
-        return str(self.name)
+        return _named_data_name(self.name)
 
 
 class _NamedDataDict(dict):
@@ -53,7 +60,7 @@ class _NamedDataDict(dict):
         super(_NamedDataDict, self).__init__(kwargs)
 
     def __str__(self):
-        return str(self.name)
+        return _named_data_name(self.name)
 
 
 trivial_types = (type(None), bool, int, float, _NamedDataList, _NamedDataDict)
@@ -445,8 +452,9 @@ def named_data(*named_values):
     Note that @unpack is not used.
 
     :param Sequence[Any] | dict[Any,Any] named_values: Each named_value should be a Sequence (e.g. list or tuple) with
-        the name as the first element, or a dictionary with 'name' as one of the keys. The name will be coerced to a
-        string and all other values will be passed unchanged to the test.
+        the name as the first element, or a dictionary with 'name' as one of the keys. If the name has a non-empty
+        string ``__name__`` attribute, that value is used; otherwise the name will be coerced to a string. All other
+        values will be passed unchanged to the test.
     """
     values = []
     for named_value in named_values:
