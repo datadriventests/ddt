@@ -1,6 +1,7 @@
 import os
 import json
 import sys
+import unittest
 from sys import modules
 import pytest
 
@@ -9,7 +10,7 @@ try:
 except ImportError:
     import mock
 
-from ddt import ddt, data, file_data, idata, unpack, TestNameFormat
+from ddt import ddt, data, file_data, idata, named_data, unpack, TestNameFormat
 
 from test.mycode import has_three_elements
 
@@ -213,6 +214,73 @@ def test_ddt_format_test_name_default():
     for i, d in zip(indexes, dataSets):
         assert not ("test_something_{}".format(i) in tests)
         assert ("test_something_{}_{}".format(i, d) in tests)
+
+
+def test_value_only_keeps_existing_test_names():
+    def collect(*values):
+        @ddt(testNameFormat=TestNameFormat.VALUE_ONLY)
+        class Cases(unittest.TestCase):
+            @data(*values)
+            def test_recording(self, value):
+                return value
+
+        return {name: getattr(Cases(), name)()
+                for name in unittest.TestLoader().getTestCaseNames(Cases)}
+
+    original = collect('red', 'dark blue')
+    assert original == {'test_recording_red': 'red', 'test_recording_dark_blue': 'dark blue'}
+    assert collect('green', 'red', 'dark blue') == dict(original, test_recording_green='green')
+
+
+def test_value_only_named_data():
+    @ddt(testNameFormat=TestNameFormat.VALUE_ONLY)
+    class Cases:
+        @named_data(('first case', {'a': 1}))
+        def test_dict(self, value):
+            return value
+
+    assert Cases().test_dict_first_case() == {'a': 1}
+
+
+@pytest.mark.parametrize('values', [('a', 'a'), ('a b', 'a-b'), ('existing',)])
+def test_value_only_rejects_name_collisions(values):
+    class Cases:
+        @idata(iter(values), index_len=3)
+        def test_case(self, value):
+            pass
+
+        def test_case_existing(self):
+            pass
+
+    with pytest.raises(ValueError, match='test_case_'):
+        ddt(testNameFormat=TestNameFormat.VALUE_ONLY)(Cases)
+
+
+def test_value_only_rejects_collisions_with_file_data(tmp_path):
+    path = tmp_path / 'values.json'
+    path.write_text('["red"]', encoding='utf-8')
+
+    class Cases:
+        @data('red')
+        def test_case_1(self, value):
+            pass
+
+        @file_data(str(path))
+        def test_case(self, value):
+            pass
+
+    with pytest.raises(ValueError, match='test_case_1_red'):
+        ddt(testNameFormat=TestNameFormat.VALUE_ONLY)(Cases)
+
+
+def test_value_only_requires_a_stable_name():
+    class Cases:
+        @data(object())
+        def test_case(self, value):
+            pass
+
+    with pytest.raises(ValueError, match='named_data'):
+        ddt(testNameFormat=TestNameFormat.VALUE_ONLY)(Cases)
 
 
 def test_idata_single_argument():
@@ -488,6 +556,7 @@ def test_ddt_data_unicode_py2():
     assert getattr(Mytest, 'test_hello_1_ascii') is not None
     assert getattr(Mytest, 'test_hello_2_non_ascii__u2603') is not None
     assert getattr(Mytest, 'test_hello_3') is not None
+
 
 @pytest.mark.skipif(sys.version_info.major < 3, reason='Python3 only test')
 def test_ddt_data_unicode_py3():

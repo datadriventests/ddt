@@ -85,9 +85,15 @@ class TestNameFormat(Enum):
     * ``testSomething_1``
     * ``testSomething_2``
 
+    if using ``VALUE_ONLY``:
+
+    * ``testSomething_a``
+    * ``testSomething_b``
+
     """
     DEFAULT = 0
     INDEX_ONLY = 1
+    VALUE_ONLY = 2
 
 
 def is_trivial(value):
@@ -192,16 +198,20 @@ def mk_test_name(name, value, index=0, index_len=5, name_fmt=TestNameFormat.DEFA
     the enum documentation for further details.
     """
 
-    # Add zeros before index to keep order
-    index = "{0:0{1}}".format(index + 1, index_len)
-    if name_fmt is TestNameFormat.INDEX_ONLY or not is_trivial(value):
-        return "{0}_{1}".format(name, index)
+    if name_fmt is TestNameFormat.VALUE_ONLY:
+        if not is_trivial(value):
+            raise ValueError("VALUE_ONLY requires a stable name. Use @named_data for complex values.")
+    else:
+        # Add zeros before index to keep order
+        name = "{0}_{1:0{2}}".format(name, index + 1, index_len)
+        if name_fmt is TestNameFormat.INDEX_ONLY or not is_trivial(value):
+            return name
     try:
         value = str(value)
     except UnicodeEncodeError:
         # fallback for python2
         value = value.encode('ascii', 'backslashreplace')
-    test_name = "{0}_{1}_{2}".format(name, index, value)
+    test_name = "{0}_{1}".format(name, value)
     return re.sub(r'\W|^(?=\d)', '_', test_name)
 
 
@@ -366,13 +376,22 @@ def ddt(arg=None, **kwargs):
 
     - ``@ddt(testNameFormat=TestNameFormat.INDEX_ONLY)`` will be index only.
 
+    - ``@ddt(testNameFormat=TestNameFormat.VALUE_ONLY)`` omits the index for
+      ``@data``, ``@idata`` and ``@named_data``. Names must be unique after
+      conversion to Python identifiers. Use ``@named_data`` to label complex
+      values. This option leaves ``@file_data`` names unchanged.
+
     - ``@ddt`` is the same as DEFAULT.
 
     """
     fmt_test_name = kwargs.get("testNameFormat", TestNameFormat.DEFAULT)
 
     def wrapper(cls):
-        for name, func in list(cls.__dict__.items()):
+        members = list(cls.__dict__.items())
+        if fmt_test_name is TestNameFormat.VALUE_ONLY:
+            # Reserve file-based names before checking for value collisions.
+            members.sort(key=lambda item: hasattr(item[1], DATA_ATTR))
+        for name, func in members:
             if hasattr(func, DATA_ATTR):
                 index_len = getattr(func, INDEX_LEN)
                 for i, v in enumerate(getattr(func, DATA_ATTR)):
@@ -383,6 +402,8 @@ def ddt(arg=None, **kwargs):
                         index_len,
                         fmt_test_name
                     )
+                    if fmt_test_name is TestNameFormat.VALUE_ONLY and hasattr(cls, test_name):
+                        raise ValueError("Duplicate test name: {}".format(test_name))
                     test_data_docstring = _get_test_data_docstring(func, v)
                     if hasattr(func, UNPACK_ATTR):
                         if isinstance(v, tuple) or isinstance(v, list):
